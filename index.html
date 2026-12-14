@@ -12,18 +12,28 @@
     /* Главное меню */
     #menu-overlay {
       position: fixed; inset: 0;
-      background: radial-gradient(circle at center, rgba(20, 28, 38, 0.88), rgba(8, 12, 18, 0.96));
+      background: radial-gradient(circle at center, rgba(20, 28, 38, 0.9), rgba(8, 12, 18, 0.98));
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      z-index: 100; backdrop-filter: blur(6px);
+      z-index: 100;
     }
     .menu-box {
-      background: rgba(25, 32, 42, 0.92);
+      background: rgba(25, 32, 42, 0.95);
       border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 14px; padding: 32px 40px; width: 440px; max-width: 92vw;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); text-align: center;
+      border-radius: 14px; padding: 30px 36px; width: 440px; max-width: 92vw;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75); text-align: center;
     }
-    .menu-title { font-size: 28px; font-weight: 800; letter-spacing: 1.5px; margin-bottom: 6px; color: #f5b942; }
-    .menu-sub { font-size: 13px; color: #9fb0c7; margin-bottom: 24px; }
+    .menu-title { font-size: 28px; font-weight: 800; letter-spacing: 1.5px; margin-bottom: 4px; color: #f5b942; }
+    .menu-sub { font-size: 13px; color: #9fb0c7; margin-bottom: 14px; }
+    #engine-status {
+      font-size: 12px; padding: 6px 10px; border-radius: 6px; margin-bottom: 18px;
+      background: rgba(245, 158, 11, 0.15); color: #fbd38d; border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+    #engine-status.ready {
+      background: rgba(72, 187, 120, 0.15); color: #9ae6b4; border-color: rgba(72, 187, 120, 0.35);
+    }
+    #engine-status.err {
+      background: rgba(245, 101, 101, 0.15); color: #feb2b2; border-color: rgba(245, 101, 101, 0.35);
+    }
     .section-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #8899ae; margin-bottom: 8px; text-align: left; }
     .btn-group { display: flex; gap: 10px; margin-bottom: 20px; }
     .select-btn {
@@ -50,7 +60,6 @@
 
     /* Игровой HUD */
     #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 10; }
-
     #scoreboard-top {
       position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
       display: flex; align-items: center; gap: 14px;
@@ -69,12 +78,10 @@
       background: rgba(12, 16, 22, 0.82); border-right: 3px solid #f59e0b;
       padding: 6px 12px; border-radius: 5px; font-size: 13px; font-weight: 700;
       display: flex; align-items: center; gap: 8px;
-      animation: kfFadeIn 0.2s ease-out;
     }
     .kf-ct { color: #5ea8ff; }
     .kf-t { color: #ff7b59; }
     .kf-wpn { color: #e2e8f0; font-size: 12px; background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 4px; }
-    @keyframes kfFadeIn { from { opacity: 0; transform: translateX(15px); } to { opacity: 1; transform: translateX(0); } }
 
     #hud-bottom-left {
       position: absolute; bottom: 20px; left: 24px;
@@ -130,21 +137,22 @@
     <div class="menu-box">
       <div class="menu-title">AWP LEGO 2</div>
       <div class="menu-sub">3D Web Shooter • FBI vs Separatists</div>
+      <div id="engine-status">Загрузка 3D-движка...</div>
 
       <div class="section-label">Режим игры</div>
       <div class="btn-group" id="mode-group">
-        <button class="select-btn active" data-mode="1v1">1 на 1</button>
-        <button class="select-btn" data-mode="2v2">2 на 2</button>
-        <button class="select-btn" data-mode="bot">Против бота</button>
+        <button type="button" class="select-btn active" onclick="selectMode('1v1', this)">1 на 1</button>
+        <button type="button" class="select-btn" onclick="selectMode('2v2', this)">2 на 2</button>
+        <button type="button" class="select-btn" onclick="selectMode('bot', this)">Против бота</button>
       </div>
 
       <div class="section-label">Ваша сторона</div>
       <div class="btn-group" id="team-group">
-        <button class="select-btn team-ct active" data-team="CT">FBI (Синие)</button>
-        <button class="select-btn team-t" data-team="T">Separatists (Красные)</button>
+        <button type="button" class="select-btn team-ct active" onclick="selectTeam('CT', this)">FBI (Синие)</button>
+        <button type="button" class="select-btn team-t" onclick="selectTeam('T', this)">Separatists (Красные)</button>
       </div>
 
-      <button id="start-btn">ИГРАТЬ</button>
+      <button type="button" id="start-btn" onclick="startGame()">ИГРАТЬ</button>
 
       <div class="controls-hint">
         <b>WASD</b> — Движение &nbsp;|&nbsp; <b>Space</b> — Прыжок &nbsp;|&nbsp; <b>Shift</b> — Присесть<br>
@@ -185,19 +193,67 @@
     </div>
   </div>
 
-  <script src="https://cloudflare.com"></script>
   <script>
-    if (typeof THREE === 'undefined') {
-      document.write('<script src="https://jsdelivr.net"><\/script>');
+    // Глобальные переменные меню (работают мгновенно без зависимостей)
+    let selectedMode = '1v1';
+    let selectedTeam = 'CT';
+    let gameInitialized = false;
+    let startRoundCallback = null;
+
+    function selectMode(mode, btn) {
+      selectedMode = mode;
+      document.querySelectorAll('#mode-group .select-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
     }
-  </script>
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      if (typeof THREE === 'undefined') {
-        alert('Не удалось загрузить 3D-движок Three.js. Проверьте подключение к интернету.');
+
+    function selectTeam(team, btn) {
+      selectedTeam = team;
+      document.querySelectorAll('#team-group .select-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function startGame() {
+      if (!gameInitialized || !startRoundCallback) {
+        alert('3D-движок еще загружается или заблокирован сетью. Подождите пару секунд и нажмите «ИГРАТЬ» снова.');
         return;
       }
+      startRoundCallback();
+    }
 
+    // Безопасная загрузка Three.js с нескольких серверов по очереди
+    (function loadThreeJS() {
+      const statusEl = document.getElementById('engine-status');
+      const cdnList = [
+        ['https://', 'unpkg.com', '/three@0.158.0/build/three.min.js'].join(''),
+        ['https://', 'cdn.jsdelivr.net', '/npm/three@0.158.0/build/three.min.js'].join(''),
+        ['https://', 'cloudflare.com', '/ajax/libs/three.js/r128/three.min.js'].join('')
+      ];
+
+      let index = 0;
+      function tryNext() {
+        if (index >= cdnList.length) {
+          statusEl.textContent = 'Ошибка загрузки 3D-движка (проверьте интернет или VPN)';
+          statusEl.className = 'err';
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = cdnList[index++];
+        script.onload = () => {
+          if (typeof THREE !== 'undefined') {
+            statusEl.textContent = '3D-движок готов к игре!';
+            statusEl.className = 'ready';
+            initGameWorld();
+          } else {
+            tryNext();
+          }
+        };
+        script.onerror = () => tryNext();
+        document.head.appendChild(script);
+      }
+      tryNext();
+    })();
+
+    function initGameWorld() {
       // ==================== АУДИО (Web Audio API) ====================
       let audioCtx = null;
       let soundEnabled = true;
@@ -638,8 +694,6 @@
       weaponHolder.add(knifeGroup);
 
       // ==================== СОСТОЯНИЕ ИГРЫ И ИГРОКА ====================
-      let selectedMode = '1v1';
-      let selectedTeam = 'CT';
       let isPlaying = false;
       let scoreCT = 0, scoreT = 0;
 
@@ -664,24 +718,7 @@
       let bots = [];
       let roundEnding = false;
 
-      // ==================== ИНТЕРФЕЙС МЕНЮ И КИЛЛФИДА ====================
-      document.querySelectorAll('#mode-group .select-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#mode-group .select-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          selectedMode = btn.dataset.mode;
-        });
-      });
-
-      document.querySelectorAll('#team-group .select-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#team-group .select-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          selectedTeam = btn.dataset.team;
-        });
-      });
-
-      document.getElementById('start-btn').addEventListener('click', () => {
+      startRoundCallback = () => {
         initAudio();
         scoreCT = 0; scoreT = 0;
         updateScoreHUD();
@@ -694,7 +731,7 @@
         if (renderer.domElement.requestPointerLock) {
           try { renderer.domElement.requestPointerLock(); } catch (e) {}
         }
-      });
+      };
 
       renderer.domElement.addEventListener('click', () => {
         if (isPlaying && document.pointerLockElement !== renderer.domElement) {
@@ -995,55 +1032,3 @@
           const maxZ = Math.max(r.zStart, r.zEnd);
           if (x >= r.minX - 0.3 && x <= r.maxX + 0.3 && z >= minZ && z <= maxZ) {
             const t = (z - r.zStart) / (r.zEnd - r.zStart);
-            const rampY = Math.max(0, Math.min(r.topY, t * r.topY));
-            if (y + 0.6 >= rampY && rampY > maxFloor) {
-              maxFloor = rampY;
-            }
-          }
-        }
-
-        return maxFloor;
-      }
-
-      function resolveHorizontalCollisions(pos, radius, height) {
-        for (const b of wallBoxes) {
-          if (pos.y >= b.maxY - 0.05 || pos.y + height <= b.minY + 0.05) continue;
-
-          const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
-          const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-          const dx = pos.x - closestX;
-          const dz = pos.z - closestZ;
-          const distSq = dx * dx + dz * dz;
-
-          if (distSq < radius * radius) {
-            const dist = Math.sqrt(distSq) || 0.001;
-            const overlap = radius - dist;
-            pos.x += (dx / dist) * overlap;
-            pos.z += (dz / dist) * overlap;
-          }
-        }
-      }
-
-      // ==================== ИИ БОТОВ ====================
-      function updateBots(dt) {
-        bots.forEach(bot => {
-          if (!bot.alive) return;
-
-          let targetPos = null;
-          let targetEntity = null;
-          let minDist = 999;
-
-          if (player.alive && selectedTeam !== bot.team) {
-            const d = bot.pos.distanceTo(player.pos);
-            if (d < minDist) { minDist = d; targetPos = player.pos; targetEntity = 'player'; }
-          }
-
-          bots.forEach(other => {
-            if (other !== bot && other.alive && other.team !== bot.team) {
-              const d = bot.pos.distanceTo(other.pos);
-              if (d < minDist) { minDist = d; targetPos = other.pos; targetEntity = other; }
-            }
-          });
-
-          bot.strafeTimer -= dt;
-          if (bot.strafeTimer <= 
