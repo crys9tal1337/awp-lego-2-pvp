@@ -7,7 +7,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     body { overflow: hidden; background: #111; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #fff; }
-    canvas { display: block; }
+    canvas { display: block; width: 100vw; height: 100vh; }
 
     /* Главное меню */
     #menu-overlay {
@@ -98,19 +98,15 @@
 
     #crosshair {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.85);
+      width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.9);
       box-shadow: 0 0 4px #000;
     }
     #awp-scope {
       position: fixed; inset: 0; display: none; pointer-events: none; z-index: 8;
       background: radial-gradient(circle at center, transparent 28%, rgba(0,0,0,0.97) 30%);
     }
-    #awp-scope::before {
-      content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 2px; background: #000;
-    }
-    #awp-scope::after {
-      content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #000;
-    }
+    #awp-scope::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 2px; background: #000; }
+    #awp-scope::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #000; }
 
     #round-banner {
       position: absolute; top: 24%; left: 50%; transform: translateX(-50%);
@@ -119,34 +115,36 @@
       border: 1px solid rgba(255,255,255,0.2);
     }
     #pause-hint {
-      position: absolute; top: 14px; left: 16px; font-size: 12px; color: rgba(255,255,255,0.65);
+      position: absolute; top: 14px; left: 16px; font-size: 12px; color: rgba(255,255,255,0.75);
       background: rgba(0,0,0,0.45); padding: 5px 10px; border-radius: 6px;
     }
   </style>
 </head>
 <body>
 
+  <canvas id="gameCanvas"></canvas>
+
   <!-- Главное меню -->
   <div id="menu-overlay">
     <div class="menu-box">
       <div class="menu-title">AWP LEGO 2</div>
       <div class="menu-sub">3D Web Shooter • FBI vs Separatists</div>
-      <div id="engine-status">Загрузка локального движка...</div>
+      <div id="engine-status">Встроенный 3D-движок готов!</div>
 
       <div class="section-label">Режим игры</div>
       <div class="btn-group" id="mode-group">
-        <button type="button" class="select-btn active" data-mode="1v1">1 на 1</button>
-        <button type="button" class="select-btn" data-mode="2v2">2 на 2</button>
-        <button type="button" class="select-btn" data-mode="bot">Против бота</button>
+        <button type="button" class="select-btn active" onclick="setMode('1v1', this)">1 на 1</button>
+        <button type="button" class="select-btn" onclick="setMode('2v2', this)">2 на 2</button>
+        <button type="button" class="select-btn" onclick="setMode('bot', this)">Против бота</button>
       </div>
 
       <div class="section-label">Ваша сторона</div>
       <div class="btn-group" id="team-group">
-        <button type="button" class="select-btn team-ct active" data-team="CT">FBI (Синие)</button>
-        <button type="button" class="select-btn team-t" data-team="T">Separatists (Красные)</button>
+        <button type="button" class="select-btn team-ct active" onclick="setTeam('CT', this)">FBI (Синие)</button>
+        <button type="button" class="select-btn team-t" onclick="setTeam('T', this)">Separatists (Красные)</button>
       </div>
 
-      <button type="button" id="start-btn">ИГРАТЬ</button>
+      <button type="button" id="start-btn" onclick="launchGame()">ИГРАТЬ</button>
 
       <div class="controls-hint">
         <b>WASD</b> — Движение &nbsp;|&nbsp; <b>Space</b> — Прыжок &nbsp;|&nbsp; <b>Shift</b> — Присесть<br>
@@ -156,10 +154,8 @@
     </div>
   </div>
 
-  <!-- Оптический прицел -->
   <div id="awp-scope"></div>
 
-  <!-- HUD -->
   <div id="hud">
     <div id="pause-hint">ESC — Меню | M — Звук: ВКЛ</div>
     <div id="scoreboard-top">
@@ -187,19 +183,31 @@
     </div>
   </div>
 
-  <script type="module">
-    import * as THREE from './three.module.js';
+  <script>
+    // ==================== МЕНЮ ====================
+    let selectedMode = '1v1';
+    let selectedTeam = 'CT';
+    let isPlaying = false;
+    let scoreCT = 0, scoreT = 0;
 
-    document.getElementById('engine-status').textContent = '3D-движок Three.js r' + THREE.REVISION + ' готов!';
+    function setMode(mode, btn) {
+      selectedMode = mode;
+      document.querySelectorAll('#mode-group .select-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
 
-    // ==================== АУДИО (Web Audio API) ====================
+    function setTeam(team, btn) {
+      selectedTeam = team;
+      document.querySelectorAll('#team-group .select-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    // ==================== ЗВУК (Web Audio API) ====================
     let audioCtx = null;
     let soundEnabled = true;
 
     function initAudio() {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
 
@@ -207,592 +215,216 @@
       if (!soundEnabled) return;
       initAudio();
       const now = audioCtx.currentTime;
-
       if (type === 'awp') {
-        const bufferSize = audioCtx.sampleRate * 0.65;
-        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.14));
-        }
-        const noise = audioCtx.createBufferSource();
-        noise.buffer = buffer;
-
-        const filter = audioCtx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(1100, now);
-        filter.frequency.exponentialRampToValueAtTime(140, now + 0.6);
-
-        const gain = audioCtx.createGain();
-        gain.gain.setValueAtTime(0.85, now);
-        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.65);
-
-        noise.connect(filter);
-        filter.connect(gain);
-        gain.connect(audioCtx.destination);
-        noise.start(now);
-
-        setTimeout(() => playSound('bolt'), 450);
-      } else if (type === 'bolt') {
+        const len = audioCtx.sampleRate * 0.55;
+        const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.13));
+        const src = audioCtx.createBufferSource(); src.buffer = buf;
+        const flt = audioCtx.createBiquadFilter(); flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(1100, now); flt.frequency.exponentialRampToValueAtTime(140, now + 0.5);
+        const g = audioCtx.createGain(); g.gain.setValueAtTime(0.8, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.55);
+        src.connect(flt); flt.connect(g); g.connect(audioCtx.destination); src.start(now);
+        setTimeout(() => playSound('bolt'), 420);
+      } else if (type === 'bolt' || type === 'zoom' || type === 'knife_draw' || type === 'knife_swing' || type === 'hit' || type === 'step') {
         const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(420, now);
-        osc.frequency.setValueAtTime(680, now + 0.08);
-        gain.gain.setValueAtTime(0.18, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.18);
-      } else if (type === 'zoom') {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, now);
-        gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.06);
-      } else if (type === 'knife_draw') {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(1200, now);
-        osc.frequency.exponentialRampToValueAtTime(2400, now + 0.12);
-        gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.14);
-      } else if (type === 'knife_swing') {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
-        gain.gain.setValueAtTime(0.2, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.13);
-      } else if (type === 'hit') {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(220, now);
-        osc.frequency.exponentialRampToValueAtTime(80, now + 0.1);
-        gain.gain.setValueAtTime(0.25, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.11);
-      } else if (type === 'step') {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(95, now);
-        osc.frequency.exponentialRampToValueAtTime(45, now + 0.06);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.06);
+        const g = audioCtx.createGain();
+        const cfg = {
+          bolt: ['triangle', 420, 680, 0.16, 0.16],
+          zoom: ['sine', 880, 880, 0.1, 0.06],
+          knife_draw: ['sawtooth', 1200, 2400, 0.12, 0.13],
+          knife_swing: ['sine', 320, 110, 0.18, 0.12],
+          hit: ['square', 220, 80, 0.22, 0.1],
+          step: ['sine', 95, 45, 0.07, 0.05]
+        }[type];
+        osc.type = cfg[0];
+        osc.frequency.setValueAtTime(cfg[1], now);
+        osc.frequency.exponentialRampToValueAtTime(cfg[2], now + cfg[4]);
+        g.gain.setValueAtTime(cfg[3], now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + cfg[4]);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + cfg[4]);
       }
     }
 
-    // ==================== ТЕКСТУРЫ LEGO ====================
-    function createLegoTexture(hexColor, repeatX = 1, repeatY = 1) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 128; canvas.height = 128;
-      const ctx = canvas.getContext('2d');
+    // ==================== АВТОНОМНЫЙ 3D-РЕНДЕРЕР И ГЕОМЕТРИЯ AWP LEGO 2 ====================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize);
+    resize();
 
-      ctx.fillStyle = hexColor;
-      ctx.fillRect(0, 0, 128, 128);
-
-      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(0, 0, 128, 128);
-
-      const positions = [[32, 32], [96, 32], [32, 96], [96, 96]];
-      positions.forEach(([cx, cy]) => {
-        ctx.beginPath();
-        ctx.arc(cx + 2, cy + 3, 18, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0,0,0,0.24)';
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, 18, 0, Math.PI * 2);
-        ctx.fillStyle = hexColor;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(cx - 4, cy - 4, 14, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      });
-
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(repeatX, repeatY);
-      return tex;
-    }
-
-    // ==================== СЦЕНА И КАМЕРА ====================
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87b5d6);
-    scene.fog = new THREE.Fog(0x87b5d6, 55, 165);
-
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 300);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    document.body.appendChild(renderer.domElement);
-
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x445566, 0.85);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xfff5e4, 0.95);
-    dirLight.position.set(35, 65, 25);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
-    scene.add(dirLight);
-
-    // ==================== ГЕОМЕТРИЯ КАРТЫ AWP LEGO 2 ====================
-    const wallBoxes = [];
-    const floorSurfaces = [];
-    const ramps = [];
+    const blocks = [];
     const ladders = [];
+    const ramps = [];
 
-    function addBlock(x, y, z, w, h, d, color, repX, repZ, isSolidWall = true, isWalkableTop = true) {
-      const mat = new THREE.MeshLambertMaterial({ map: createLegoTexture(color, repX, repZ) });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.set(x, y, z);
-      mesh.receiveShadow = true;
-      mesh.castShadow = true;
-      scene.add(mesh);
-
-      if (isSolidWall) {
-        wallBoxes.push({
-          minX: x - w / 2, maxX: x + w / 2,
-          minY: y - h / 2, maxY: y + h / 2,
-          minZ: z - d / 2, maxZ: z + d / 2
-        });
-      }
-      if (isWalkableTop) {
-        floorSurfaces.push({
-          minX: x - w / 2, maxX: x + w / 2,
-          minZ: z - d / 2, maxZ: z + d / 2,
-          y: y + h / 2
-        });
-      }
-      return mesh;
-    }
-
-    // Пол: Синяя база, Зеленый центр, Красная база
-    addBlock(0, -0.5, 29, 52, 1, 30, '#1d4ed8', 18, 10, false, true);
-    addBlock(0, -0.5, 0, 52, 1, 28, '#15803d', 18, 10, false, true);
-    addBlock(0, -0.5, -29, 52, 1, 30, '#b91c1c', 18, 10, false, true);
-
-    // Внешние белые стены арены
-    addBlock(0, 8, 44.5, 54, 16, 1, '#e2e8f0', 18, 5, true, false);
-    addBlock(0, 8, -44.5, 54, 16, 1, '#e2e8f0', 18, 5, true, false);
-    addBlock(-26.5, 8, 0, 1, 16, 90, '#e2e8f0', 30, 5, true, false);
-    addBlock(26.5, 8, 0, 1, 16, 90, '#e2e8f0', 30, 5, true, false);
-
-    // Центральный желтый форт с открытым центром
-    const deckY = 5.0;
-    const deckH = 0.8;
-    const deckTop = deckY + deckH / 2;
-
-    addBlock(0, deckY, 12, 36, deckH, 4, '#eab308', 12, 1.5, true, true);
-    addBlock(0, deckY, -12, 36, deckH, 4, '#eab308', 12, 1.5, true, true);
-    addBlock(-16, deckY, 0, 4, deckH, 20, '#eab308', 1.5, 7, true, true);
-    addBlock(16, deckY, 0, 4, deckH, 20, '#eab308', 1.5, 7, true, true);
-
-    // Опорные колонны и стенки под мостиками
-    addBlock(-16, 2.3, 12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
-    addBlock(16, 2.3, 12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
-    addBlock(-16, 2.3, -12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
-    addBlock(16, 2.3, -12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
-
-    addBlock(-11, 2.3, 12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
-    addBlock(11, 2.3, 12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
-    addBlock(-11, 2.3, -12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
-    addBlock(11, 2.3, -12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
-
-    addBlock(-16, 2.3, 7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
-    addBlock(-16, 2.3, -7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
-    addBlock(16, 2.3, 7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
-    addBlock(16, 2.3, -7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
-
-    // Центральная башня со входом и лестницей
-    addBlock(0, 5.75, -2.2, 4.8, 11.5, 0.6, '#eab308', 2, 4, true, false);
-    addBlock(-2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);
-    addBlock(2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);
-    addBlock(0, 7.35, 2.2, 4.8, 8.3, 0.6, '#eab308', 2, 3, true, false);
-    addBlock(0, 9.0, 0, 4.2, 0.5, 4.2, '#ca8a04', 1.5, 1.5, true, true);
-    addBlock(0, 12.3, 0, 5.2, 0.6, 5.2, '#eab308', 2, 2, true, false);
-
-    // Лестница внутри башни
-    const ladderMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
-    for (let ly = 0.5; ly <= 9.2; ly += 0.65) {
-      const rung = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.15), ladderMat);
-      rung.position.set(0, ly, -1.65);
-      scene.add(rung);
-    }
-    ladders.push({ minX: -1.3, maxX: 1.3, minZ: -2.0, maxZ: -0.6, topY: 9.45 });
-
-    // Пандусы
-    function createRamp(x, zStart, zEnd, width, topY) {
-      const len = Math.abs(zEnd - zStart);
-      const midZ = (zStart + zEnd) / 2;
-      const angle = Math.atan2(topY, len);
-      const hyp = Math.sqrt(len * len + topY * topY);
-
-      const rampGeo = new THREE.BoxGeometry(width, 0.6, hyp);
-      const rampMat = new THREE.MeshLambertMaterial({ map: createLegoTexture('#eab308', 2, 4) });
-      const rampMesh = new THREE.Mesh(rampGeo, rampMat);
-      rampMesh.position.set(x, topY / 2 - 0.25, midZ);
-      rampMesh.rotation.x = zEnd < zStart ? angle : -angle;
-      rampMesh.receiveShadow = true;
-      rampMesh.castShadow = true;
-      scene.add(rampMesh);
-
-      ramps.push({
-        minX: x - width / 2, maxX: x + width / 2,
-        zStart, zEnd, topY
+    function addBox(x, y, z, w, h, d, topCol, sideCol, solid = true) {
+      blocks.push({
+        x, y, z, w, h, d,
+        minX: x - w / 2, maxX: x + w / 2,
+        minY: y - h / 2, maxY: y + h / 2,
+        minZ: z - d / 2, maxZ: z + d / 2,
+        topCol, sideCol, solid
       });
     }
 
-    createRamp(-10, 24, 14, 5.5, deckTop);
-    createRamp(10, -24, -14, 5.5, deckTop);
+    // Пол: Синяя база, Зеленый центр (открытый снизу), Красная база
+    addBox(0, -0.5, 29, 52, 1, 30, '#2563eb', '#1d4ed8', false);
+    addBox(0, -0.5, 0, 52, 1, 28, '#16a34a', '#15803d', false);
+    addBox(0, -0.5, -29, 52, 1, 30, '#dc2626', '#b91c1c', false);
+
+    // Внешние стены арены
+    addBox(0, 7, 44.5, 54, 14, 1, '#f1f5f9', '#cbd5e1', true);
+    addBox(0, 7, -44.5, 54, 14, 1, '#f1f5f9', '#cbd5e1', true);
+    addBox(-26.5, 7, 0, 1, 14, 90, '#f1f5f9', '#e2e8f0', true);
+    addBox(26.5, 7, 0, 1, 14, 90, '#f1f5f9', '#e2e8f0', true);
+
+    // Желтый форт с открытым центром (без потолка вокруг башни!)
+    const deckTop = 5.4;
+    addBox(0, 5.0, 12, 36, 0.8, 4, '#facc15', '#eab308', true);
+    addBox(0, 5.0, -12, 36, 0.8, 4, '#facc15', '#eab308', true);
+    addBox(-16, 5.0, 0, 4, 0.8, 20, '#facc15', '#ca8a04', true);
+    addBox(16, 5.0, 0, 4, 0.8, 20, '#facc15', '#ca8a04', true);
+
+    // Опоры под мостиками (проход снизу свободен)
+    addBox(-13, 2.3, 12, 10, 4.6, 4, '#eab308', '#ca8a04', true);
+    addBox(13, 2.3, 12, 10, 4.6, 4, '#eab308', '#ca8a04', true);
+    addBox(-13, 2.3, -12, 10, 4.6, 4, '#eab308', '#ca8a04', true);
+    addBox(13, 2.3, -12, 10, 4.6, 4, '#eab308', '#ca8a04', true);
+
+    // Центральная башня со входом и лестницей наверх
+    addBox(0, 5.75, -2.2, 4.8, 11.5, 0.6, '#facc15', '#ca8a04', true);
+    addBox(-2.1, 5.75, 0, 0.6, 11.5, 4.8, '#facc15', '#eab308', true);
+    addBox(2.1, 5.75, 0, 0.6, 11.5, 4.8, '#facc15', '#eab308', true);
+    addBox(0, 7.35, 2.2, 4.8, 8.3, 0.6, '#facc15', '#ca8a04', true);
+    addBox(0, 9.0, 0, 4.2, 0.5, 4.2, '#eab308', '#a16207', true);
+    addBox(0, 12.2, 0, 5.2, 0.6, 5.2, '#facc15', '#ca8a04', true);
+
+    // Ступеньки лестницы внутри башни
+    for (let ly = 0.5; ly <= 9.2; ly += 0.65) {
+      addBox(0, ly, -1.65, 1.4, 0.14, 0.2, '#ef4444', '#b91c1c', false);
+    }
+    ladders.push({ minX: -1.4, maxX: 1.4, minZ: -2.0, maxZ: -0.5, topY: 9.45 });
+
+    // Ступенчатые пандусы на синей и красной сторонах
+    function addRampSteps(x, zStart, zEnd, w, topY) {
+      const steps = 14;
+      const dz = (zEnd - zStart) / steps;
+      const dy = topY / steps;
+      for (let i = 0; i < steps; i++) {
+        const sy = (i + 1) * dy;
+        const sz = zStart + (i + 0.5) * dz;
+        addBox(x, sy / 2, sz, w, sy, Math.abs(dz) + 0.05, '#facc15', '#eab308', false);
+      }
+      ramps.push({ minX: x - w / 2, maxX: x + w / 2, zStart, zEnd, topY });
+    }
+    addRampSteps(-10, 24, 14, 5.5, deckTop);
+    addRampSteps(10, -24, -14, 5.5, deckTop);
 
     // Укрытия на базах
-    addBlock(9, 1.5, 25, 3.5, 3, 2.5, '#eab308', 1.5, 1, true, true);
-    addBlock(-9, 1.5, -25, 3.5, 3, 2.5, '#eab308', 1.5, 1, true, true);
+    addBox(9, 1.5, 25, 3.5, 3, 2.5, '#facc15', '#ca8a04', true);
+    addBox(-9, 1.5, -25, 3.5, 3, 2.5, '#facc15', '#ca8a04', true);
 
-    // ==================== МОДЕЛИ АГЕНТОВ (FBI И SEPARATISTS) ====================
-    function createAgentMesh(team) {
-      const group = new THREE.Group();
-
-      if (team === 'CT') {
-        const oliveMat = new THREE.MeshLambertMaterial({ color: 0x4b5d36 });
-        const vestMat = new THREE.MeshLambertMaterial({ color: 0x2f3b22 });
-        const blackMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
-        const skinMat = new THREE.MeshLambertMaterial({ color: 0xc68642 });
-
-        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.34), oliveMat);
-        legL.position.set(-0.2, 0.58, 0);
-        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.34), oliveMat);
-        legR.position.set(0.2, 0.58, 0);
-        const holster = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.35, 0.28), blackMat);
-        holster.position.set(0.38, 0.75, 0);
-
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.05, 0.46), oliveMat);
-        torso.position.set(0, 1.65, 0);
-        const vest = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.85, 0.54), vestMat);
-        vest.position.set(0, 1.7, 0);
-
-        const fbiCanvas = document.createElement('canvas');
-        fbiCanvas.width = 128; fbiCanvas.height = 64;
-        const fctx = fbiCanvas.getContext('2d');
-        fctx.fillStyle = '#2f3b22'; fctx.fillRect(0, 0, 128, 64);
-        fctx.fillStyle = '#facc15'; fctx.font = 'bold 42px sans-serif'; fctx.textAlign = 'center';
-        fctx.fillText('FBI', 64, 46);
-        const patchMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fbiCanvas) });
-        const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.22), patchMat);
-        patch.position.set(0, 1.9, 0.28);
-
-        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8), blackMat);
-        antenna.position.set(-0.28, 2.35, -0.28);
-
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.5, 0.48), blackMat);
-        head.position.set(0, 2.45, 0);
-        const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.05), skinMat);
-        eyes.position.set(0, 2.48, 0.23);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 0.54), oliveMat);
-        cap.position.set(0, 2.72, 0.02);
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.26), oliveMat);
-        visor.position.set(0, 2.65, 0.34);
-
-        const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), oliveMat);
-        armL.position.set(-0.54, 1.72, 0.15); armL.rotation.x = -0.6;
-        const armR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), oliveMat);
-        armR.position.set(0.54, 1.72, 0.15); armR.rotation.x = -0.6;
-
-        group.add(legL, legR, holster, torso, vest, patch, antenna, head, eyes, cap, visor, armL, armR);
-      } else {
-        const shirtMat = new THREE.MeshLambertMaterial({ color: 0x3b5978 });
-        const cargoMat = new THREE.MeshLambertMaterial({ color: 0x555b3e });
-        const whiteMaskMat = new THREE.MeshLambertMaterial({ color: 0xeae6df });
-        const blackMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
-        const badgeMat = new THREE.MeshLambertMaterial({ color: 0xd4af37 });
-
-        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.15, 0.36), cargoMat);
-        legL.position.set(-0.2, 0.58, 0);
-        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.15, 0.36), cargoMat);
-        legR.position.set(0.2, 0.58, 0);
-
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.05, 0.44), shirtMat);
-        torso.position.set(0, 1.65, 0);
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.12, 0.48), blackMat);
-        strap.position.set(0, 1.72, 0); strap.rotation.z = 0.55;
-        const badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.05), badgeMat);
-        badge.position.set(-0.2, 1.9, 0.23);
-
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.5, 0.48), whiteMaskMat);
-        head.position.set(0, 2.45, 0);
-        const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.14, 12), blackMat);
-        beret.position.set(0.05, 2.74, 0); beret.rotation.z = -0.22;
-
-        const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), shirtMat);
-        armL.position.set(-0.54, 1.72, 0.15); armL.rotation.x = -0.6;
-        const armR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), shirtMat);
-        armR.position.set(0.54, 1.72, 0.15); armR.rotation.x = -0.6;
-
-        group.add(legL, legR, torso, strap, badge, head, beret, armL, armR);
-      }
-
-      const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 1.4), new THREE.MeshLambertMaterial({ color: 0x2d3b28 }));
-      gun.position.set(0.2, 1.72, 0.65);
-      group.add(gun);
-
-      group.traverse(obj => { if (obj.isMesh) { obj.castShadow = true; obj.receiveShadow = true; } });
-      return group;
-    }
-
-    // ==================== ОРУЖИЕ ОТ ПЕРВОГО ЛИЦА (AWP + M9 BAYONET) ====================
-    const weaponHolder = new THREE.Group();
-    camera.add(weaponHolder);
-    scene.add(camera);
-
-    const gloveMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1d });
-    const skinHandMat = new THREE.MeshLambertMaterial({ color: 0xd2996c });
-    const oliveGunMat = new THREE.MeshLambertMaterial({ color: 0x3b4d32 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x222629, metalness: 0.7, roughness: 0.3 });
-    const bladeMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cc, metalness: 0.85, roughness: 0.2 });
-
-    // 1. AWP + Руки в перчатках
-    const awpGroup = new THREE.Group();
-    const awpBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.95), oliveGunMat);
-    awpBody.position.set(0.32, -0.28, -0.55);
-    const awpBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.85, 10), metalMat);
-    awpBarrel.rotation.x = Math.PI / 2;
-    awpBarrel.position.set(0.32, -0.23, -1.25);
-    const awpScope = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.042, 0.42, 12), metalMat);
-    awpScope.rotation.x = Math.PI / 2;
-    awpScope.position.set(0.32, -0.14, -0.58);
-
-    const leftForearm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.45), skinHandMat);
-    leftForearm.position.set(0.12, -0.38, -0.52); leftForearm.rotation.y = -0.35;
-    const leftGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), gloveMat);
-    leftGlove.position.set(0.24, -0.33, -0.72);
-
-    const rightGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.16), gloveMat);
-    rightGlove.position.set(0.33, -0.36, -0.34);
-
-    awpGroup.add(awpBody, awpBarrel, awpScope, leftForearm, leftGlove, rightGlove);
-    weaponHolder.add(awpGroup);
-
-    // 2. Штык-нож M9 Bayonet
-    const knifeGroup = new THREE.Group();
-    knifeGroup.visible = false;
-
-    const knifePivot = new THREE.Group();
-    knifePivot.position.set(0.34, -0.32, -0.52);
-
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.22, 10), oliveGunMat);
-    handle.rotation.x = Math.PI / 2;
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.11, 0.025), metalMat);
-    guard.position.set(0, 0.015, -0.12);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.055, 0.34), bladeMat);
-    blade.position.set(0, 0.012, -0.3);
-    const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 4), bladeMat);
-    bladeTip.rotation.x = -Math.PI / 2;
-    bladeTip.scale.set(0.22, 1, 1);
-    bladeTip.position.set(0, 0.012, -0.51);
-
-    const knifeArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.42), skinHandMat);
-    knifeArm.position.set(0.05, -0.06, 0.22);
-    const knifeGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.18), gloveMat);
-    knifeGlove.position.set(0, -0.01, 0.01);
-
-    knifePivot.add(handle, guard, blade, bladeTip, knifeArm, knifeGlove);
-    knifeGroup.add(knifePivot);
-    weaponHolder.add(knifeGroup);
-
-    // ==================== СОСТОЯНИЕ ИГРЫ И ИГРОКА ====================
-    let selectedMode = '1v1';
-    let selectedTeam = 'CT';
-    let isPlaying = false;
-    let scoreCT = 0, scoreT = 0;
-
+    // ==================== ИГРОК И БОТЫ ====================
     const player = {
-      pos: new THREE.Vector3(0, 0, 35),
-      vel: new THREE.Vector3(0, 0, 0),
-      yaw: 0,
-      pitch: 0,
-      hp: 100,
-      alive: true,
-      onGround: false,
-      crouching: false,
-      weapon: 'awp',
-      ammo: 10,
-      reserve: 30,
-      scoped: false,
-      fireCooldown: 0,
-      animState: 'idle',
-      animTimer: 0
+      x: -5, y: 0, z: 35, vy: 0,
+      yaw: 0, pitch: 0,
+      hp: 100, alive: true, onGround: false, crouching: false,
+      weapon: 'awp', ammo: 10, reserve: 30, scoped: false,
+      cooldown: 0, animState: 'idle', animTimer: 0
     };
 
     let bots = [];
     let roundEnding = false;
 
-    // ==================== КНОПКИ МЕНЮ ====================
-    document.querySelectorAll('#mode-group .select-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#mode-group .select-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        selectedMode = btn.dataset.mode;
-      });
-    });
-
-    document.querySelectorAll('#team-group .select-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#team-group .select-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        selectedTeam = btn.dataset.team;
-      });
-    });
-
-    document.getElementById('start-btn').addEventListener('click', () => {
+    function launchGame() {
       initAudio();
       scoreCT = 0; scoreT = 0;
-      updateScoreHUD();
+      document.getElementById('score-ct').textContent = '0';
+      document.getElementById('score-t').textContent = '0';
       document.getElementById('menu-overlay').style.display = 'none';
       document.getElementById('hud').style.display = 'block';
       document.getElementById('mode-label').textContent =
         selectedMode === '1v1' ? '1 НА 1' : selectedMode === '2v2' ? '2 НА 2' : 'ПРОТИВ БОТА';
       isPlaying = true;
       startRound();
-      if (renderer.domElement.requestPointerLock) {
-        try { renderer.domElement.requestPointerLock(); } catch (e) {}
+      if (canvas.requestPointerLock) {
+        try { canvas.requestPointerLock(); } catch (e) {}
+      }
+    }
+
+    canvas.addEventListener('click', () => {
+      if (isPlaying && document.pointerLockElement !== canvas) {
+        try { canvas.requestPointerLock(); } catch (e) {}
       }
     });
 
-    renderer.domElement.addEventListener('click', () => {
-      if (isPlaying && document.pointerLockElement !== renderer.domElement) {
-        try { renderer.domElement.requestPointerLock(); } catch (e) {}
-      }
-    });
-
-    function addKillfeed(killerName, killerTeam, victimName, victimTeam, weaponName) {
+    function addKillfeed(killer, kTeam, victim, vTeam, wpn) {
       const kf = document.getElementById('killfeed');
-      const item = document.createElement('div');
-      item.className = 'kf-item';
-      item.innerHTML = `
-        <span class="${killerTeam === 'CT' ? 'kf-ct' : 'kf-t'}">${killerName}</span>
-        <span class="kf-wpn">${weaponName}</span>
-        <span class="${victimTeam === 'CT' ? 'kf-ct' : 'kf-t'}">${victimName}</span>
-      `;
-      kf.prepend(item);
+      const el = document.createElement('div');
+      el.className = 'kf-item';
+      el.innerHTML = `<span class="${kTeam === 'CT' ? 'kf-ct' : 'kf-t'}">${killer}</span><span class="kf-wpn">${wpn}</span><span class="${vTeam === 'CT' ? 'kf-ct' : 'kf-t'}">${victim}</span>`;
+      kf.prepend(el);
       if (kf.children.length > 5) kf.removeChild(kf.lastChild);
-      setTimeout(() => { if (item.parentNode) item.remove(); }, 5000);
+      setTimeout(() => el.remove(), 5000);
     }
 
-    function updateScoreHUD() {
-      document.getElementById('score-ct').textContent = scoreCT;
-      document.getElementById('score-t').textContent = scoreT;
-    }
-
-    function updatePlayerHUD() {
+    function updateHUD() {
       document.getElementById('hud-hp').textContent = Math.max(0, player.hp);
       document.getElementById('hud-ammo').textContent = player.weapon === 'awp' ? `${player.ammo} / ${player.reserve}` : 'M9 BAYONET';
       document.getElementById('slot-1').className = player.weapon === 'awp' ? 'slot-active' : '';
       document.getElementById('slot-3').className = player.weapon === 'knife' ? 'slot-active' : '';
     }
 
-    // ==================== ЗАПУСК РАУНДА И СПАВН БОТОВ ====================
     function startRound() {
       roundEnding = false;
       document.getElementById('round-banner').style.display = 'none';
-
-      bots.forEach(b => scene.remove(b.mesh));
       bots = [];
-
-      player.hp = 100;
-      player.alive = true;
-      player.ammo = 10;
-      player.reserve = 30;
-      player.vel.set(0, 0, 0);
+      player.hp = 100; player.alive = true; player.ammo = 10; player.reserve = 30; player.vy = 0;
       setScope(false);
       switchWeapon('awp', true);
 
       if (selectedTeam === 'CT') {
-        player.pos.set(-5, 0, 35);
-        player.yaw = 0;
+        player.x = -5; player.y = 0; player.z = 35; player.yaw = 0;
       } else {
-        player.pos.set(5, 0, -35);
-        player.yaw = Math.PI;
+        player.x = 5; player.y = 0; player.z = -35; player.yaw = Math.PI;
       }
       player.pitch = 0;
 
-      const ctSpawns = [new THREE.Vector3(6, 0, 35), new THREE.Vector3(-12, 0, 33)];
-      const tSpawns = [new THREE.Vector3(-6, 0, -35), new THREE.Vector3(12, 0, -33)];
+      const ctSpawns = [{ x: 6, z: 35 }, { x: -12, z: 33 }];
+      const tSpawns = [{ x: -6, z: -35 }, { x: 12, z: -33 }];
 
       if (selectedMode === '1v1' || selectedMode === 'bot') {
-        const enemyTeam = selectedTeam === 'CT' ? 'T' : 'CT';
-        const pos = enemyTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
-        spawnBot(enemyTeam === 'CT' ? 'Bot FBI' : 'Bot Separatist', enemyTeam, pos);
-      } else if (selectedMode === '2v2') {
-        const allyPos = selectedTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
-        spawnBot(selectedTeam === 'CT' ? 'Ally FBI' : 'Ally Separatist', selectedTeam, allyPos);
-
-        const enemyTeam = selectedTeam === 'CT' ? 'T' : 'CT';
-        const eSpawns = enemyTeam === 'CT' ? ctSpawns : tSpawns;
-        spawnBot(enemyTeam === 'CT' ? 'Bot FBI 1' : 'Bot Separatist 1', enemyTeam, eSpawns[0]);
-        spawnBot(enemyTeam === 'CT' ? 'Bot FBI 2' : 'Bot Separatist 2', enemyTeam, eSpawns[1]);
+        const eTeam = selectedTeam === 'CT' ? 'T' : 'CT';
+        const sp = eTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
+        bots.push(createBot(eTeam === 'CT' ? 'Bot FBI' : 'Bot Separatist', eTeam, sp.x, sp.z));
+      } else {
+        const aSp = selectedTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
+        bots.push(createBot(selectedTeam === 'CT' ? 'Ally FBI' : 'Ally Separatist', selectedTeam, aSp.x, aSp.z));
+        const eTeam = selectedTeam === 'CT' ? 'T' : 'CT';
+        const eSp = eTeam === 'CT' ? ctSpawns : tSpawns;
+        bots.push(createBot(eTeam === 'CT' ? 'Bot FBI 1' : 'Bot Separatist 1', eTeam, eSp[0].x, eSp[0].z));
+        bots.push(createBot(eTeam === 'CT' ? 'Bot FBI 2' : 'Bot Separatist 2', eTeam, eSp[1].x, eSp[1].z));
       }
-
-      updatePlayerHUD();
+      updateHUD();
     }
 
-    function spawnBot(name, team, pos) {
-      const mesh = createAgentMesh(team);
-      mesh.position.copy(pos);
-      scene.add(mesh);
-      bots.push({
-        name, team, mesh,
-        pos: pos.clone(),
-        hp: 100,
-        alive: true,
+    function createBot(name, team, x, z) {
+      return {
+        name, team, x, y: 0, z, hp: 100, alive: true,
         shootTimer: 1.5 + Math.random() * 1.5,
-        moveDir: new THREE.Vector3((Math.random() - 0.5) * 2, 0, team === 'CT' ? -1 : 1).normalize(),
-        strafeTimer: 1 + Math.random() * 2
-      });
+        vx: (Math.random() - 0.5) * 4, vz: (Math.random() - 0.5) * 4, strafeTimer: 1.5
+      };
     }
 
-    // ==================== ПЕРЕКЛЮЧЕНИЕ ОРУЖИЯ И АНИМАЦИИ ====================
     function switchWeapon(wpn, silent = false) {
       if (player.weapon === wpn && !silent) return;
       player.weapon = wpn;
       setScope(false);
-      awpGroup.visible = (wpn === 'awp');
-      knifeGroup.visible = (wpn === 'knife');
       player.animState = 'draw';
       player.animTimer = 0.32;
       if (!silent && wpn === 'knife') playSound('knife_draw');
-      updatePlayerHUD();
+      updateHUD();
     }
 
     function setScope(active) {
@@ -800,9 +432,6 @@
       player.scoped = active;
       document.getElementById('awp-scope').style.display = active ? 'block' : 'none';
       document.getElementById('crosshair').style.display = active ? 'none' : 'block';
-      awpGroup.visible = !active && player.weapon === 'awp';
-      camera.fov = active ? 25 : 75;
-      camera.updateProjectionMatrix();
       if (active) playSound('zoom');
     }
 
@@ -811,28 +440,21 @@
     window.addEventListener('keydown', e => {
       keys[e.code] = true;
       if (!isPlaying) return;
-
       if (e.code === 'Digit1') switchWeapon('awp');
       if (e.code === 'Digit3') switchWeapon('knife');
       if (e.code === 'KeyF' && player.weapon === 'knife' && player.animState === 'idle') {
-        player.animState = 'inspect';
-        player.animTimer = 1.6;
+        player.animState = 'inspect'; player.animTimer = 1.6;
       }
       if (e.code === 'KeyM') {
         soundEnabled = !soundEnabled;
         document.getElementById('pause-hint').textContent = `ESC — Меню | M — Звук: ${soundEnabled ? 'ВКЛ' : 'ВЫКЛ'}`;
       }
     });
-
     window.addEventListener('keyup', e => { keys[e.code] = false; });
-
-    window.addEventListener('wheel', () => {
-      if (!isPlaying) return;
-      switchWeapon(player.weapon === 'awp' ? 'knife' : 'awp');
-    });
+    window.addEventListener('wheel', () => { if (isPlaying) switchWeapon(player.weapon === 'awp' ? 'knife' : 'awp'); });
 
     document.addEventListener('pointerlockchange', () => {
-      const locked = (document.pointerLockElement === renderer.domElement);
+      const locked = (document.pointerLockElement === canvas);
       if (!locked && isPlaying) {
         isPlaying = false;
         document.getElementById('menu-overlay').style.display = 'flex';
@@ -841,15 +463,14 @@
     });
 
     document.addEventListener('mousemove', e => {
-      if (!isPlaying || document.pointerLockElement !== renderer.domElement) return;
+      if (!isPlaying || document.pointerLockElement !== canvas) return;
       const sens = player.scoped ? 0.0008 : 0.0022;
       player.yaw -= e.movementX * sens;
-      player.pitch -= e.movementY * sens;
-      player.pitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, player.pitch));
+      player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - e.movementY * sens));
     });
 
     window.addEventListener('mousedown', e => {
-      if (!isPlaying || !player.alive || document.pointerLockElement !== renderer.domElement) return;
+      if (!isPlaying || !player.alive || document.pointerLockElement !== canvas) return;
       if (e.button === 0) {
         if (player.weapon === 'awp') shootAWP();
         else attackKnife(false);
@@ -860,179 +481,346 @@
     });
     window.addEventListener('contextmenu', e => e.preventDefault());
 
-    // ==================== СТРЕЛЬБА AWP И УДАР НОЖОМ ====================
+    // ==================== СТРЕЛЬБА И НОЖ ====================
     function shootAWP() {
-      if (player.fireCooldown > 0 || player.ammo <= 0) return;
-      player.ammo--;
-      player.fireCooldown = 1.15;
-      setScope(false);
-      playSound('awp');
-      updatePlayerHUD();
+      if (player.cooldown > 0 || player.ammo <= 0) return;
+      player.ammo--; player.cooldown = 1.1; setScope(false); playSound('awp'); updateHUD();
+      player.pitch = Math.min(1.3, player.pitch + 0.045);
 
-      player.pitch += 0.04;
-
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-
-      let closestWallDist = 999;
-      wallBoxes.forEach(b => {
-        const box = new THREE.Box3(new THREE.Vector3(b.minX, b.minY, b.minZ), new THREE.Vector3(b.maxX, b.maxY, b.maxZ));
-        const hitPt = raycaster.ray.intersectBox(box, new THREE.Vector3());
-        if (hitPt) {
-          const d = hitPt.distanceTo(camera.position);
-          if (d < closestWallDist) closestWallDist = d;
-        }
-      });
+      const eyeY = player.y + (player.crouching ? 1.15 : 1.95);
+      const dx = -Math.sin(player.yaw) * Math.cos(player.pitch);
+      const dy = Math.sin(player.pitch);
+      const dz = -Math.cos(player.yaw) * Math.cos(player.pitch);
 
       bots.forEach(bot => {
         if (!bot.alive || bot.team === selectedTeam) return;
-        const botBox = new THREE.Box3(
-          new THREE.Vector3(bot.pos.x - 0.55, bot.pos.y, bot.pos.z - 0.55),
-          new THREE.Vector3(bot.pos.x + 0.55, bot.pos.y + 2.8, bot.pos.z + 0.55)
-        );
-        const hitPt = raycaster.ray.intersectBox(botBox, new THREE.Vector3());
-        if (hitPt && hitPt.distanceTo(camera.position) < closestWallDist) {
-          const isHeadshot = hitPt.y > bot.pos.y + 2.15;
-          damageBot(bot, isHeadshot ? 150 : 105, isHeadshot ? 'AWP (Headshot)' : 'AWP');
+        const bx = bot.x - player.x, by = (bot.y + 1.4) - eyeY, bz = bot.z - player.z;
+        const t = bx * dx + by * dy + bz * dz;
+        if (t > 0) {
+          const px = player.x + dx * t, py = eyeY + dy * t, pz = player.z + dz * t;
+          const dist = Math.hypot(bot.x - px, bot.z - pz);
+          if (dist < 0.75 && py >= bot.y && py <= bot.y + 2.8) {
+            const hs = py > bot.y + 2.15;
+            bot.hp -= hs ? 150 : 105;
+            playSound('hit');
+            if (bot.hp <= 0) {
+              bot.alive = false;
+              addKillfeed('Вы', selectedTeam, bot.name, bot.team, hs ? 'AWP (Headshot)' : 'AWP');
+              checkRoundEnd();
+            }
+          }
         }
       });
 
       if (player.ammo === 0 && player.reserve > 0) {
-        const reload = Math.min(10, player.reserve);
-        player.ammo = reload;
-        player.reserve -= reload;
-        updatePlayerHUD();
+        const r = Math.min(10, player.reserve);
+        player.ammo = r; player.reserve -= r; updateHUD();
       }
     }
 
-    function attackKnife(isHeavy) {
-      if (player.fireCooldown > 0) return;
-      player.fireCooldown = isHeavy ? 0.85 : 0.45;
-      player.animState = 'attack';
-      player.animTimer = 0.25;
+    function attackKnife(heavy) {
+      if (player.cooldown > 0) return;
+      player.cooldown = heavy ? 0.85 : 0.45;
+      player.animState = 'attack'; player.animTimer = 0.25;
       playSound('knife_swing');
 
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
       bots.forEach(bot => {
         if (!bot.alive || bot.team === selectedTeam) return;
-        const toBot = new THREE.Vector3(bot.pos.x - player.pos.x, (bot.pos.y + 1.4) - (player.pos.y + 1.4), bot.pos.z - player.pos.z);
-        const dist = toBot.length();
-        if (dist < 3.4 && forward.dot(toBot.normalize()) > 0.65) {
-          damageBot(bot, isHeavy ? 100 : 55, 'M9 Bayonet');
+        const dx = bot.x - player.x, dz = bot.z - player.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 3.5 && (dx * fx + dz * fz) / (dist || 1) > 0.65) {
+          bot.hp -= heavy ? 100 : 55;
+          playSound('hit');
+          if (bot.hp <= 0) {
+            bot.alive = false;
+            addKillfeed('Вы', selectedTeam, bot.name, bot.team, 'M9 Bayonet');
+            checkRoundEnd();
+          }
         }
       });
-    }
-
-    function damageBot(bot, dmg, wpnName) {
-      bot.hp -= dmg;
-      playSound('hit');
-      if (bot.hp <= 0) {
-        bot.hp = 0;
-        bot.alive = false;
-        bot.mesh.visible = false;
-        addKillfeed('Вы', selectedTeam, bot.name, bot.team, wpnName);
-        checkRoundEnd();
-      }
-    }
-
-    function damagePlayer(dmg, killerName, killerTeam) {
-      if (!player.alive) return;
-      player.hp -= dmg;
-      playSound('hit');
-      updatePlayerHUD();
-      if (player.hp <= 0) {
-        player.hp = 0;
-        player.alive = false;
-        setScope(false);
-        addKillfeed(killerName, killerTeam, 'Вы', selectedTeam, 'AWP');
-        checkRoundEnd();
-      }
     }
 
     function checkRoundEnd() {
       if (roundEnding) return;
       const ctAlive = (selectedTeam === 'CT' && player.alive) || bots.some(b => b.team === 'CT' && b.alive);
       const tAlive = (selectedTeam === 'T' && player.alive) || bots.some(b => b.team === 'T' && b.alive);
-
       if (!ctAlive || !tAlive) {
         roundEnding = true;
-        const banner = document.getElementById('round-banner');
-        if (ctAlive) {
-          scoreCT++;
-          banner.textContent = 'ПОБЕДА FBI (СИНИЕ)!';
-          banner.style.color = '#5ea8ff';
-        } else {
-          scoreT++;
-          banner.textContent = 'ПОБЕДА SEPARATISTS (КРАСНЫЕ)!';
-          banner.style.color = '#ff7b59';
-        }
-        updateScoreHUD();
-        banner.style.display = 'block';
-        setTimeout(() => { if (isPlaying) startRound(); }, 2600);
+        const b = document.getElementById('round-banner');
+        if (ctAlive) { scoreCT++; b.textContent = 'ПОБЕДА FBI (СИНИЕ)!'; b.style.color = '#5ea8ff'; }
+        else { scoreT++; b.textContent = 'ПОБЕДА SEPARATISTS (КРАСНЫЕ)!'; b.style.color = '#ff7b59'; }
+        document.getElementById('score-ct').textContent = scoreCT;
+        document.getElementById('score-t').textContent = scoreT;
+        b.style.display = 'block';
+        setTimeout(() => { if (isPlaying) startRound(); }, 2500);
       }
     }
 
     // ==================== ФИЗИКА И КОЛЛИЗИИ ====================
-    function getGroundHeight(x, y, z) {
-      let maxFloor = 0;
-
-      for (const s of floorSurfaces) {
-        if (x >= s.minX - 0.35 && x <= s.maxX + 0.35 && z >= s.minZ - 0.35 && z <= s.maxZ + 0.35) {
-          if (y + 0.3 >= s.y && s.y > maxFloor) {
-            maxFloor = s.y;
-          }
+    function getFloorY(x, y, z) {
+      let maxY = 0;
+      for (const b of blocks) {
+        if (x >= b.minX - 0.35 && x <= b.maxX + 0.35 && z >= b.minZ - 0.35 && z <= b.maxZ + 0.35) {
+          if (y + 0.5 >= b.maxY && b.maxY > maxY) maxY = b.maxY;
         }
       }
-
-      for (const r of ramps) {
-        const minZ = Math.min(r.zStart, r.zEnd);
-        const maxZ = Math.max(r.zStart, r.zEnd);
-        if (x >= r.minX - 0.3 && x <= r.maxX + 0.3 && z >= minZ && z <= maxZ) {
-          const t = (z - r.zStart) / (r.zEnd - r.zStart);
-          const rampY = Math.max(0, Math.min(r.topY, t * r.topY));
-          if (y + 0.6 >= rampY && rampY > maxFloor) {
-            maxFloor = rampY;
-          }
-        }
-      }
-
-      return maxFloor;
+      return maxY;
     }
 
-    function resolveHorizontalCollisions(pos, radius, height) {
-      for (const b of wallBoxes) {
-        if (pos.y >= b.maxY - 0.05 || pos.y + height <= b.minY + 0.05) continue;
-
-        const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const dx = pos.x - closestX;
-        const dz = pos.z - closestZ;
-        const distSq = dx * dx + dz * dz;
-
-        if (distSq < radius * radius) {
-          const dist = Math.sqrt(distSq) || 0.001;
-          const overlap = radius - dist;
-          pos.x += (dx / dist) * overlap;
-          pos.z += (dz / dist) * overlap;
+    function collideWalls(ent, r, h) {
+      for (const b of blocks) {
+        if (!b.solid) continue;
+        if (ent.y >= b.maxY - 0.08 || ent.y + h <= b.minY + 0.08) continue;
+        const cx = Math.max(b.minX, Math.min(ent.x, b.maxX));
+        const cz = Math.max(b.minZ, Math.min(ent.z, b.maxZ));
+        const dx = ent.x - cx, dz = ent.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < r * r) {
+          const d = Math.sqrt(d2) || 0.001;
+          ent.x += (dx / d) * (r - d);
+          ent.z += (dz / d) * (r - d);
         }
       }
     }
 
-    // ==================== ИИ БОТОВ ====================
-    function updateBots(dt) {
-      bots.forEach(bot => {
-        if (!bot.alive) return;
+    // ==================== 3D ПРОЕКЦИЯ И ОТРИСОВКА ====================
+    function project(wx, wy, wz, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale) {
+      const dx = wx - eyeX, dy = wy - eyeY, dz = wz - eyeZ;
+      const rx = dx * cosY - dz * sinY;
+      const rz1 = dx * sinY + dz * cosY;
+      const ry = dy * cosP - rz1 * sinP;
+      const rz = dy * sinP + rz1 * cosP;
+      if (rz >= -0.15) return null;
+      const z = -rz;
+      return {
+        x: canvas.width / 2 + (rx / z) * fovScale,
+        y: canvas.height / 2 - (ry / z) * fovScale,
+        z
+      };
+    }
 
-        let targetPos = null;
-        let targetEntity = null;
-        let minDist = 999;
+    function draw3DBox(b, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale) {
+      const corners = [
+        [b.minX, b.minY, b.minZ], [b.maxX, b.minY, b.minZ], [b.maxX, b.maxY, b.minZ], [b.minX, b.maxY, b.minZ],
+        [b.minX, b.minY, b.maxZ], [b.maxX, b.minY, b.maxZ], [b.maxX, b.maxY, b.maxZ], [b.minX, b.maxY, b.maxZ]
+      ];
+      const pts = corners.map(c => project(c[0], c[1], c[2], eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale));
+      if (pts.some(p => !p)) return;
 
-        if (player.alive && selectedTeam !== bot.team) {
-          const d = bot.pos.distanceTo(player.pos);
-          if (d < minDist) { minDist = d; targetPos = player.pos; targetEntity = 'player'; }
+      const faces = [
+        { idx: [3, 2, 6, 7], col: b.topCol, show: eyeY > b.maxY },
+        { idx: [0, 1, 2, 3], col: b.sideCol, show: eyeZ < b.minZ },
+        { idx: [5, 4, 7, 6], col: b.sideCol, show: eyeZ > b.maxZ },
+        { idx: [4, 0, 3, 7], col: b.sideCol, show: eyeX < b.minX },
+        { idx: [1, 5, 6, 2], col: b.sideCol, show: eyeX > b.maxX }
+      ];
+
+      faces.forEach(f => {
+        if (!f.show) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[f.idx[0]].x, pts[f.idx[0]].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[f.idx[i]].x, pts[f.idx[i]].y);
+        ctx.closePath();
+        ctx.fillStyle = f.col;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+    }
+
+    function drawAgent(bot, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale) {
+      const pFeet = project(bot.x, bot.y, bot.z, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale);
+      const pHead = project(bot.x, bot.y + 2.7, bot.z, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale);
+      if (!pFeet || !pHead) return;
+      const h = pFeet.y - pHead.y;
+      const w = h * 0.36;
+      const cx = pFeet.x;
+
+      if (bot.team === 'CT') {
+        // Агент FBI: оливковая форма, жилет FBI, черная балаклава, кепка FBI
+        ctx.fillStyle = '#4b5d36';
+        ctx.fillRect(cx - w * 0.45, pHead.y + h * 0.22, w * 0.9, h * 0.78);
+        ctx.fillStyle = '#2f3b22';
+        ctx.fillRect(cx - w * 0.48, pHead.y + h * 0.24, w * 0.96, h * 0.34);
+        ctx.fillStyle = '#facc15';
+        ctx.font = `bold ${Math.max(8, Math.floor(w * 0.32))}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('FBI', cx, pHead.y + h * 0.42);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(cx - w * 0.28, pHead.y + h * 0.04, w * 0.56, h * 0.18);
+        ctx.fillStyle = '#4b5d36';
+        ctx.fillRect(cx - w * 0.32, pHead.y, w * 0.64, h * 0.07);
+      } else {
+        // Агент Separatists: синяя рубашка, белая балаклава, черный берет, оливковые штаны
+        ctx.fillStyle = '#555b3e';
+        ctx.fillRect(cx - w * 0.45, pHead.y + h * 0.55, w * 0.9, h * 0.45);
+        ctx.fillStyle = '#3b5978';
+        ctx.fillRect(cx - w * 0.45, pHead.y + h * 0.22, w * 0.9, h * 0.35);
+        ctx.fillStyle = '#eae6df';
+        ctx.fillRect(cx - w * 0.28, pHead.y + h * 0.05, w * 0.56, h * 0.17);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(cx - w * 0.32, pHead.y, w * 0.64, h * 0.07);
+      }
+    }
+
+    function drawFirstPersonWeapon(now) {
+      const W = canvas.width, H = canvas.height;
+      const bob = Math.sin(now * 0.01) * 5;
+
+      if (player.weapon === 'awp' && !player.scoped) {
+        // Руки в черных перчатках + AWP
+        ctx.fillStyle = '#3b4d32';
+        ctx.beginPath();
+        ctx.moveTo(W * 0.62, H * 0.72 + bob);
+        ctx.lineTo(W * 0.88, H + bob);
+        ctx.lineTo(W * 0.72, H + bob);
+        ctx.lineTo(W * 0.56, H * 0.76 + bob);
+        ctx.fill();
+
+        ctx.fillStyle = '#1e2226';
+        ctx.fillRect(W * 0.52, H * 0.66 + bob, W * 0.09, H * 0.06);
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(W * 0.57, H * 0.72 + bob, W * 0.07, H * 0.1);
+      } else if (player.weapon === 'knife') {
+        // Штык-нож M9 Bayonet с анимациями CS2
+        let ox = 0, oy = 0, rot = 0;
+        if (player.animTimer > 0) {
+          if (player.animState === 'draw') {
+            const p = player.animTimer / 0.32;
+            oy = p * 180; rot = p * 0.8;
+          } else if (player.animState === 'inspect') {
+            const t = (1.6 - player.animTimer) / 1.6;
+            ox = -Math.sin(t * Math.PI) * 120;
+            oy = -Math.sin(t * Math.PI) * 70;
+            rot = Math.sin(t * Math.PI * 2) * 0.65;
+          } else if (player.animState === 'attack') {
+            const p = Math.sin((1 - player.animTimer / 0.25) * Math.PI);
+            ox = -p * 70; oy = -p * 90; rot = -p * 0.35;
+          }
+        }
+        ctx.save();
+        ctx.translate(W * 0.72 + ox, H * 0.78 + oy + bob);
+        ctx.rotate(-0.45 + rot);
+        // Клинок M9
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.moveTo(-10, 0); ctx.lineTo(-10, -145); ctx.lineTo(0, -175); ctx.lineTo(10, -145); ctx.lineTo(10, 0);
+        ctx.fill();
+        // Гарда и рукоять
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(-24, 0, 48, 12);
+        ctx.fillStyle = '#3b4d32'; ctx.fillRect(-12, 12, 24, 75);
+        ctx.fillStyle = '#18181b'; ctx.fillRect(-18, 25, 36, 48);
+        ctx.restore();
+      }
+    }
+
+    // ==================== ЦИКЛ ОБНОВЛЕНИЯ ====================
+    let lastTime = performance.now(), stepTimer = 0;
+
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (isPlaying && player.alive) {
+        if (player.cooldown > 0) player.cooldown -= dt;
+        if (player.animTimer > 0) player.animTimer -= dt;
+        else player.animState = 'idle';
+
+        player.crouching = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+        const h = player.crouching ? 1.45 : 2.35;
+        let speed = player.weapon === 'knife' ? 11.5 : 8.8;
+        if (player.crouching) speed *= 0.52;
+        if (player.scoped) speed *= 0.55;
+
+        const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+        const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+        let mx = 0, mz = 0;
+        if (keys['KeyW']) { mx += fx; mz += fz; }
+        if (keys['KeyS']) { mx -= fx; mz -= fz; }
+        if (keys['KeyD']) { mx += rx; mz += rz; }
+        if (keys['KeyA']) { mx -= rx; mz -= rz; }
+        const len = Math.hypot(mx, mz);
+        if (len > 0) { mx /= len; mz /= len; }
+
+        player.x += mx * speed * dt;
+        player.z += mz * speed * dt;
+        collideWalls(player, 0.48, h);
+
+        let onLadder = false;
+        for (const l of ladders) {
+          if (player.x >= l.minX && player.x <= l.maxX && player.z >= l.minZ && player.z <= l.maxZ && player.y <= l.topY) {
+            onLadder = true;
+            player.vy = (keys['KeyW'] || keys['Space']) ? 6.5 : keys['KeyS'] ? -5 : 0;
+          }
+        }
+        if (!onLadder) {
+          if (keys['Space'] && player.onGround) { player.vy = 9.2; player.onGround = false; }
+          player.vy -= 24 * dt;
+        }
+        player.y += player.vy * dt;
+        const fy = getFloorY(player.x, player.y, player.z);
+        if (player.y <= fy) { player.y = fy; player.vy = 0; player.onGround = true; }
+        else player.onGround = false;
+
+        if (player.onGround && len > 0) {
+          stepTimer -= dt;
+          if (stepTimer <= 0) { stepTimer = player.crouching ? 0.55 : 0.36; playSound('step'); }
         }
 
-        bots.forEach(other => {
-          if (other !== bot && other.alive && other.team !== bot.team) {
-            const d = bot.pos.distanceTo(other.pos);
-            if (d < minDist) { minDist = d; targetPos = other.pos;
+        // Обновление ботов
+        bots.forEach(bot => {
+          if (!bot.alive) return;
+          bot.strafeTimer -= dt;
+          if (bot.strafeTimer <= 0) {
+            bot.strafeTimer = 1.4 + Math.random() * 1.5;
+            bot.vx = (Math.random() - 0.5) * 6;
+            bot.vz = (Math.random() - 0.5) * 6;
+          }
+          bot.x += bot.vx * dt; bot.z += bot.vz * dt;
+          collideWalls(bot, 0.5, 2.5);
+          bot.y = getFloorY(bot.x, bot.y, bot.z);
+
+          bot.shootTimer -= dt;
+          if (bot.shootTimer <= 0) {
+            bot.shootTimer = 2.4 + Math.random() * 1.4;
+            if (player.alive && bot.team !== selectedTeam && Math.random() < 0.42) {
+              playSound('awp');
+              player.hp -= 100;
+              updateHUD();
+              if (player.hp <= 0) {
+                player.alive = false; setScope(false);
+                addKillfeed(bot.name, bot.team, 'Вы', selectedTeam, 'AWP');
+                checkRoundEnd();
+              }
+            }
+          }
+        });
+      }
+
+      // Отрисовка кадра
+      ctx.fillStyle = '#87b5d6';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const eyeX = player.x;
+      const eyeY = player.y + (player.crouching ? 1.15 : 1.95);
+      const eyeZ = player.z;
+      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
+      const cosP = Math.cos(-player.pitch), sinP = Math.sin(-player.pitch);
+      const fovScale = canvas.height * (player.scoped ? 2.4 : 0.85);
+
+      const sortedBlocks = [...blocks].sort((a, b) =>
+        Math.hypot(b.x - eyeX, b.z - eyeZ) - Math.hypot(a.x - eyeX, a.z - eyeZ)
+      );
+      sortedBlocks.forEach(b => draw3DBox(b, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale));
+
+      bots.forEach(b => { if (b.alive) drawAgent(b, eyeX, eyeY, eyeZ, cosY, sinY, cosP, sinP, fovScale); });
+      if (isPlaying && player.alive) drawFirstPersonWeapon(now);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
