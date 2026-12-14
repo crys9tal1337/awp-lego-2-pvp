@@ -209,7 +209,6 @@
       const now = audioCtx.currentTime;
 
       if (type === 'awp') {
-        // Грохот выстрела + эхо
         const bufferSize = audioCtx.sampleRate * 0.65;
         const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -233,7 +232,6 @@
         gain.connect(audioCtx.destination);
         noise.start(now);
 
-        // Затвор через 0.45 сек
         setTimeout(() => playSound('bolt'), 450);
       } else if (type === 'bolt') {
         const osc = audioCtx.createOscillator();
@@ -318,12 +316,10 @@
       ctx.fillStyle = hexColor;
       ctx.fillRect(0, 0, 128, 128);
 
-      // Сетка кирпичиков
       ctx.strokeStyle = 'rgba(0,0,0,0.18)';
       ctx.lineWidth = 3;
       ctx.strokeRect(0, 0, 128, 128);
 
-      // Пупырышки Lego (2x2 на тайл)
       const positions = [[32, 32], [96, 32], [32, 96], [96, 96]];
       positions.forEach(([cx, cy]) => {
         ctx.beginPath();
@@ -361,7 +357,6 @@
     renderer.shadowMap.enabled = true;
     document.body.appendChild(renderer.domElement);
 
-    // Освещение
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x445566, 0.85);
     scene.add(hemiLight);
 
@@ -373,11 +368,10 @@
     scene.add(dirLight);
 
     // ==================== ГЕОМЕТРИЯ КАРТЫ AWP LEGO 2 ====================
-    // Размеры карты: X от -26 до +26, Z от -44 до +44
-    const wallBoxes = [];   // Горизонтальные коллизии (стены, башня, столбы)
-    const floorSurfaces = []; // Поверхности пола/мостиков (minX, maxX, minZ, maxZ, y)
-    const ramps = [];         // Пандусы
-    const ladders = [];       // Лестницы
+    const wallBoxes = [];
+    const floorSurfaces = [];
+    const ramps = [];
+    const ladders = [];
 
     function addBlock(x, y, z, w, h, d, color, repX, repZ, isSolidWall = true, isWalkableTop = true) {
       const mat = new THREE.MeshLambertMaterial({ map: createLegoTexture(color, repX, repZ) });
@@ -404,10 +398,10 @@
       return mesh;
     }
 
-    // Пол: Синяя база (Z: +14..+44), Зеленый центр (Z: -14..+14), Красная база (Z: -44..-14)
-    addBlock(0, -0.5, 29, 52, 1, 30, '#1d4ed8', 18, 10, false, true);  // Синяя сторона (CT)
-    addBlock(0, -0.5, 0, 52, 1, 28, '#15803d', 18, 10, false, true);   // Зеленый центр (сквозной)
-    addBlock(0, -0.5, -29, 52, 1, 30, '#b91c1c', 18, 10, false, true); // Красная сторона (T)
+    // Пол: Синяя база, Зеленый центр, Красная база
+    addBlock(0, -0.5, 29, 52, 1, 30, '#1d4ed8', 18, 10, false, true);
+    addBlock(0, -0.5, 0, 52, 1, 28, '#15803d', 18, 10, false, true);
+    addBlock(0, -0.5, -29, 52, 1, 30, '#b91c1c', 18, 10, false, true);
 
     // Внешние белые стены арены
     addBlock(0, 8, 44.5, 54, 16, 1, '#e2e8f0', 18, 5, true, false);
@@ -415,52 +409,41 @@
     addBlock(-26.5, 8, 0, 1, 16, 90, '#e2e8f0', 30, 5, true, false);
     addBlock(26.5, 8, 0, 1, 16, 90, '#e2e8f0', 30, 5, true, false);
 
-    // Центральный желтый форт с ОТКРЫТЫМ ЦЕНТРОМ (без потолка над зеленым туннелем!)
-    // Периметральные верхние мостики на высоте Y = 5.0 (толщина 0.8 -> верх на 5.4)
+    // Центральный желтый форт с открытым центром
     const deckY = 5.0;
     const deckH = 0.8;
-    const deckTop = deckY + deckH / 2; // 5.4
+    const deckTop = deckY + deckH / 2;
 
-    // Передний (южный, Z = +12) и задний (северный, Z = -12) мостики форта
-    // Оставляем проходы на пандусы
     addBlock(0, deckY, 12, 36, deckH, 4, '#eab308', 12, 1.5, true, true);
     addBlock(0, deckY, -12, 36, deckH, 4, '#eab308', 12, 1.5, true, true);
-
-    // Боковые мостики (запад X = -16, восток X = +16)
     addBlock(-16, deckY, 0, 4, deckH, 20, '#eab308', 1.5, 7, true, true);
     addBlock(16, deckY, 0, 4, deckH, 20, '#eab308', 1.5, 7, true, true);
 
-    // Опорные стены под мостиками с большими проемами (чтобы снизу был свободный сквозной проход!)
-    // Угловые колонны форта
+    // Опорные колонны и стенки под мостиками
     addBlock(-16, 2.3, 12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
     addBlock(16, 2.3, 12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
     addBlock(-16, 2.3, -12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
     addBlock(16, 2.3, -12, 4, 4.6, 4, '#ca8a04', 1.5, 1.5, true, false);
 
-    // Стенки вдоль Z=12 и Z=-12 с широким центральным проходом (X от -8 до +8 открыт!)
     addBlock(-11, 2.3, 12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
     addBlock(11, 2.3, 12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
     addBlock(-11, 2.3, -12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
     addBlock(11, 2.3, -12, 6, 4.6, 4, '#eab308', 2, 1.5, true, false);
 
-    // Боковые стенки с арками (проход по центру Z от -4 до +4 открыт)
     addBlock(-16, 2.3, 7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
     addBlock(-16, 2.3, -7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
     addBlock(16, 2.3, 7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
     addBlock(16, 2.3, -7, 4, 4.6, 6, '#eab308', 1.5, 2, true, false);
 
-    // Центральная башня, стоящая на зеленом полу нижнего уровня (Y от 0 до 11.5), со входом и лестницей
-    // Стены башни (оставляем дверной проем со стороны Z = +2.2)
-    addBlock(0, 5.75, -2.2, 4.8, 11.5, 0.6, '#eab308', 2, 4, true, false);  // Задняя стена
-    addBlock(-2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);  // Левая стена
-    addBlock(2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);   // Правая стена
-    // Передняя стена башни над дверным проемом (дверь высотой 3.2, сверху стена до 11.5)
+    // Центральная башня со входом и лестницей
+    addBlock(0, 5.75, -2.2, 4.8, 11.5, 0.6, '#eab308', 2, 4, true, false);
+    addBlock(-2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);
+    addBlock(2.1, 5.75, 0, 0.6, 11.5, 4.8, '#eab308', 2, 4, true, false);
     addBlock(0, 7.35, 2.2, 4.8, 8.3, 0.6, '#eab308', 2, 3, true, false);
-    // Крыша / смотровая площадка башни (Y = 9.0) и козырек (Y = 12.2)
     addBlock(0, 9.0, 0, 4.2, 0.5, 4.2, '#ca8a04', 1.5, 1.5, true, true);
     addBlock(0, 12.3, 0, 5.2, 0.6, 5.2, '#eab308', 2, 2, true, false);
 
-    // Визуальная и функциональная лестница внутри башни (подъем с Y=0 до Y=9.3)
+    // Лестница внутри башни
     const ladderMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
     for (let ly = 0.5; ly <= 9.2; ly += 0.65) {
       const rung = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.15), ladderMat);
@@ -469,7 +452,7 @@
     }
     ladders.push({ minX: -1.3, maxX: 1.3, minZ: -2.0, maxZ: -0.6, topY: 9.45 });
 
-    // Пандусы на синей и красной сторонах (подъем с Y=0 до Y=5.4)
+    // Пандусы
     function createRamp(x, zStart, zEnd, width, topY) {
       const len = Math.abs(zEnd - zStart);
       const midZ = (zStart + zEnd) / 2;
@@ -491,11 +474,10 @@
       });
     }
 
-    // Синий пандус (подъем от Z=24 к Z=14) и Красный пандус (подъем от Z=-24 к Z=-14)
     createRamp(-10, 24, 14, 5.5, deckTop);
     createRamp(10, -24, -14, 5.5, deckTop);
 
-    // Укрытия-блоки на базах
+    // Укрытия на базах
     addBlock(9, 1.5, 25, 3.5, 3, 2.5, '#eab308', 1.5, 1, true, true);
     addBlock(-9, 1.5, -25, 3.5, 3, 2.5, '#eab308', 1.5, 1, true, true);
 
@@ -504,28 +486,23 @@
       const group = new THREE.Group();
 
       if (team === 'CT') {
-        // FBI (Синяя сторона): оливково-зеленая куртка и штаны, жилет с надписью FBI, черная балаклава, кепка FBI, рация
         const oliveMat = new THREE.MeshLambertMaterial({ color: 0x4b5d36 });
         const vestMat = new THREE.MeshLambertMaterial({ color: 0x2f3b22 });
         const blackMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
         const skinMat = new THREE.MeshLambertMaterial({ color: 0xc68642 });
 
-        // Ноги
         const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.34), oliveMat);
         legL.position.set(-0.2, 0.58, 0);
         const legR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.15, 0.34), oliveMat);
         legR.position.set(0.2, 0.58, 0);
-        // Набедренная кобура
         const holster = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.35, 0.28), blackMat);
         holster.position.set(0.38, 0.75, 0);
 
-        // Торс + жилет FBI
         const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.05, 0.46), oliveMat);
         torso.position.set(0, 1.65, 0);
         const vest = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.85, 0.54), vestMat);
         vest.position.set(0, 1.7, 0);
 
-        // Желтая нашивка FBI на груди
         const fbiCanvas = document.createElement('canvas');
         fbiCanvas.width = 128; fbiCanvas.height = 64;
         const fctx = fbiCanvas.getContext('2d');
@@ -536,11 +513,9 @@
         const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.22), patchMat);
         patch.position.set(0, 1.9, 0.28);
 
-        // Антенна рации за спиной
         const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8), blackMat);
         antenna.position.set(-0.28, 2.35, -0.28);
 
-        // Голова в черной балаклаве + прорезь для глаз + кепка FBI
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.5, 0.48), blackMat);
         head.position.set(0, 2.45, 0);
         const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.05), skinMat);
@@ -550,7 +525,6 @@
         const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.26), oliveMat);
         visor.position.set(0, 2.65, 0.34);
 
-        // Руки с винтовкой
         const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), oliveMat);
         armL.position.set(-0.54, 1.72, 0.15); armL.rotation.x = -0.6;
         const armR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), oliveMat);
@@ -558,7 +532,6 @@
 
         group.add(legL, legR, holster, torso, vest, patch, antenna, head, eyes, cap, visor, armL, armR);
       } else {
-        // SEPARATISTS (Красная сторона): синяя рубашка, белая балаклава, черный берет, оливковые штаны карго
         const shirtMat = new THREE.MeshLambertMaterial({ color: 0x3b5978 });
         const cargoMat = new THREE.MeshLambertMaterial({ color: 0x555b3e });
         const whiteMaskMat = new THREE.MeshLambertMaterial({ color: 0xeae6df });
@@ -572,13 +545,11 @@
 
         const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.05, 0.44), shirtMat);
         torso.position.set(0, 1.65, 0);
-        // Портупея и нагрудный значок
         const strap = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.12, 0.48), blackMat);
         strap.position.set(0, 1.72, 0); strap.rotation.z = 0.55;
         const badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.05), badgeMat);
         badge.position.set(-0.2, 1.9, 0.23);
 
-        // Голова в белой балаклаве и черном берете
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.5, 0.48), whiteMaskMat);
         head.position.set(0, 2.45, 0);
         const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.14, 12), blackMat);
@@ -592,7 +563,6 @@
         group.add(legL, legR, torso, strap, badge, head, beret, armL, armR);
       }
 
-      // Винтовка AWP в руках бота
       const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 1.4), new THREE.MeshLambertMaterial({ color: 0x2d3b28 }));
       gun.position.set(0.2, 1.72, 0.65);
       group.add(gun);
@@ -612,7 +582,7 @@
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x222629, metalness: 0.7, roughness: 0.3 });
     const bladeMat = new THREE.MeshStandardMaterial({ color: 0xb8c2cc, metalness: 0.85, roughness: 0.2 });
 
-    // --- 1. Модель AWP + Руки в перчатках без пальцев ---
+    // 1. AWP + Руки в перчатках
     const awpGroup = new THREE.Group();
     const awpBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.95), oliveGunMat);
     awpBody.position.set(0.32, -0.28, -0.55);
@@ -623,27 +593,24 @@
     awpScope.rotation.x = Math.PI / 2;
     awpScope.position.set(0.32, -0.14, -0.58);
 
-    // Левая рука поддерживает цевье
     const leftForearm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.45), skinHandMat);
     leftForearm.position.set(0.12, -0.38, -0.52); leftForearm.rotation.y = -0.35;
     const leftGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.16), gloveMat);
     leftGlove.position.set(0.24, -0.33, -0.72);
 
-    // Правая рука на рукоятке
     const rightGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.16), gloveMat);
     rightGlove.position.set(0.33, -0.36, -0.34);
 
     awpGroup.add(awpBody, awpBarrel, awpScope, leftForearm, leftGlove, rightGlove);
     weaponHolder.add(awpGroup);
 
-    // --- 2. Модель Штык-ножа M9 Bayonet ---
+    // 2. Штык-нож M9 Bayonet
     const knifeGroup = new THREE.Group();
     knifeGroup.visible = false;
 
     const knifePivot = new THREE.Group();
     knifePivot.position.set(0.34, -0.32, -0.52);
 
-    // Рукоять, гарда и массивный клинок M9
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.22, 10), oliveGunMat);
     handle.rotation.x = Math.PI / 2;
     const guard = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.11, 0.025), metalMat);
@@ -655,7 +622,6 @@
     bladeTip.scale.set(0.22, 1, 1);
     bladeTip.position.set(0, 0.012, -0.51);
 
-    // Рука в тактической перчатке, держащая нож
     const knifeArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.42), skinHandMat);
     knifeArm.position.set(0.05, -0.06, 0.22);
     const knifeGlove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.18), gloveMat);
@@ -680,12 +646,12 @@
       alive: true,
       onGround: false,
       crouching: false,
-      weapon: 'awp', // 'awp' | 'knife'
+      weapon: 'awp',
       ammo: 10,
       reserve: 30,
       scoped: false,
       fireCooldown: 0,
-      animState: 'idle', // 'idle' | 'draw' | 'inspect' | 'attack'
+      animState: 'idle',
       animTimer: 0
     };
 
@@ -717,8 +683,17 @@
       document.getElementById('hud').style.display = 'block';
       document.getElementById('mode-label').textContent =
         selectedMode === '1v1' ? '1 НА 1' : selectedMode === '2v2' ? '2 НА 2' : 'ПРОТИВ БОТА';
+      isPlaying = true;
       startRound();
-      renderer.domElement.requestPointerLock();
+      if (renderer.domElement.requestPointerLock) {
+        try { renderer.domElement.requestPointerLock(); } catch (e) {}
+      }
+    });
+
+    renderer.domElement.addEventListener('click', () => {
+      if (isPlaying && document.pointerLockElement !== renderer.domElement) {
+        try { renderer.domElement.requestPointerLock(); } catch (e) {}
+      }
     });
 
     function addKillfeed(killerName, killerTeam, victimName, victimTeam, weaponName) {
@@ -752,11 +727,9 @@
       roundEnding = false;
       document.getElementById('round-banner').style.display = 'none';
 
-      // Очистка старых ботов
       bots.forEach(b => scene.remove(b.mesh));
       bots = [];
 
-      // Спавн игрока
       player.hp = 100;
       player.alive = true;
       player.ammo = 10;
@@ -774,7 +747,6 @@
       }
       player.pitch = 0;
 
-      // Создание ботов в зависимости от режима
       const ctSpawns = [new THREE.Vector3(6, 0, 35), new THREE.Vector3(-12, 0, 33)];
       const tSpawns = [new THREE.Vector3(-6, 0, -35), new THREE.Vector3(12, 0, -33)];
 
@@ -783,7 +755,6 @@
         const pos = enemyTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
         spawnBot(enemyTeam === 'CT' ? 'Bot FBI' : 'Bot Separatist', enemyTeam, pos);
       } else if (selectedMode === '2v2') {
-        // Союзник + 2 врага
         const allyPos = selectedTeam === 'CT' ? ctSpawns[0] : tSpawns[0];
         spawnBot(selectedTeam === 'CT' ? 'Ally FBI' : 'Ally Separatist', selectedTeam, allyPos);
 
@@ -855,21 +826,22 @@
 
     window.addEventListener('keyup', e => { keys[e.code] = false; });
 
-    window.addEventListener('wheel', e => {
+    window.addEventListener('wheel', () => {
       if (!isPlaying) return;
       switchWeapon(player.weapon === 'awp' ? 'knife' : 'awp');
     });
 
     document.addEventListener('pointerlockchange', () => {
-      isPlaying = (document.pointerLockElement === renderer.domElement);
-      if (!isPlaying) {
+      const locked = (document.pointerLockElement === renderer.domElement);
+      if (!locked && isPlaying) {
+        isPlaying = false;
         document.getElementById('menu-overlay').style.display = 'flex';
         setScope(false);
       }
     });
 
     document.addEventListener('mousemove', e => {
-      if (!isPlaying) return;
+      if (!isPlaying || document.pointerLockElement !== renderer.domElement) return;
       const sens = player.scoped ? 0.0008 : 0.0022;
       player.yaw -= e.movementX * sens;
       player.pitch -= e.movementY * sens;
@@ -877,7 +849,7 @@
     });
 
     window.addEventListener('mousedown', e => {
-      if (!isPlaying || !player.alive) return;
+      if (!isPlaying || !player.alive || document.pointerLockElement !== renderer.domElement) return;
       if (e.button === 0) {
         if (player.weapon === 'awp') shootAWP();
         else attackKnife(false);
@@ -897,13 +869,11 @@
       playSound('awp');
       updatePlayerHUD();
 
-      // Отдача камеры
       player.pitch += 0.04;
 
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
 
-      // Проверка попадания в стены (чтобы не простреливать всю карту сквозь толстые блоки)
       let closestWallDist = 999;
       wallBoxes.forEach(b => {
         const box = new THREE.Box3(new THREE.Vector3(b.minX, b.minY, b.minZ), new THREE.Vector3(b.maxX, b.maxY, b.maxZ));
@@ -914,7 +884,6 @@
         }
       });
 
-      // Проверка попадания во вражеских ботов
       bots.forEach(bot => {
         if (!bot.alive || bot.team === selectedTeam) return;
         const botBox = new THREE.Box3(
@@ -996,11 +965,3 @@
           scoreT++;
           banner.textContent = 'ПОБЕДА SEPARATISTS (КРАСНЫЕ)!';
           banner.style.color = '#ff7b59';
-        }
-        updateScoreHUD();
-        banner.style.display = 'block';
-        setTimeout(() => { if (isPlaying) startRound(); }, 2600);
-      }
-    }
-
-    // ==================== ФИ
